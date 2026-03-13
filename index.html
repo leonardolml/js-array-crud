@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="UTF-8">
+    <title>js-array-crud</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    <!-- Bootstrap CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet" />
+
+    <style>
+        body {
+            background-color: #f8f9fa;
+        }
+
+        .item-form-card {
+            max-width: 600px;
+            margin-bottom: 2rem;
+        }
+
+        .items-card {
+            max-width: 800px;
+        }
+
+        .table-actions {
+            white-space: nowrap;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container py-4">
+        <h1 class="mb-4">Exemplo de uso do js-array-crud</h1>
+
+        <!-- Formulário -->
+        <div class="card item-form-card mb-4">
+            <div class="card-body">
+                <h2 class="h5 mb-3" id="form-title">Novo Item</h2>
+                <form id="item-form">
+                    <input type="hidden" id="item-id">
+
+                    <div class="mb-3">
+                        <label for="item-name" class="form-label">Nome</label>
+                        <input type="text" id="item-name" class="form-control" placeholder="Nome do item" required>
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="item-description" class="form-label">Descrição</label>
+                        <textarea id="item-description" class="form-control" rows="3"
+                            placeholder="Descrição do item"></textarea>
+                    </div>
+
+                    <div class="d-flex gap-2">
+                        <button type="submit" class="btn btn-primary" id="save-btn">Salvar</button>
+                        <button type="button" class="btn btn-secondary d-none" id="cancel-btn">Cancelar edição</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- Lista -->
+        <div class="card items-card">
+            <div class="card-body">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h2 class="h5 mb-0">Itens</h2>
+                    <span class="text-muted" id="items-count">0 itens</span>
+                </div>
+
+                <div class="table-responsive">
+                    <table class="table table-sm table-hover align-middle">
+                        <thead>
+                            <tr>
+                                <th style="width: 80px;">ID</th>
+                                <th>Nome</th>
+                                <th>Descrição</th>
+                                <th class="text-end" style="width: 150px;">Ações</th>
+                            </tr>
+                        </thead>
+                        <tbody id="items-tbody">
+                            <!-- Linhas geradas via JS -->
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="text-muted small" id="status-message"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bootstrap JS -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="./js-array-crud.js"></script>
+
+    <!-- App JS -->
+    <script defer>
+        // ==========================
+        // Camada de visão (View + Controller)
+        // ==========================
+        class ItemView {
+            constructor(service) {
+                this.service = service
+
+                this.form = document.querySelector(`#item-form`)
+                this.inputId = document.querySelector(`#item-id`)
+                this.inputName = document.querySelector(`#item-name`)
+                this.inputDescription = document.querySelector(`#item-description`)
+                this.saveBtn = document.querySelector(`#save-btn`)
+                this.cancelBtn = document.querySelector(`#cancel-btn`)
+                this.formTitle = document.querySelector(`#form-title`)
+
+                this.tbody = document.querySelector(`#items-tbody`)
+                this.itemsCount = document.querySelector(`#items-count`)
+                this.statusMessage = document.querySelector(`#status-message`)
+
+                this.currentItems = []
+
+                this.bindEvents()
+                this.loadItems()
+            }
+
+            bindEvents = () => {
+                this.form.addEventListener(`submit`, event => {
+                    event.preventDefault()
+                    this.handleSave()
+                })
+
+                this.cancelBtn.addEventListener(`click`, () => {
+                    this.resetForm()
+                })
+
+                // Delegação de eventos para botões da tabela
+                this.tbody.addEventListener(`click`, event => {
+                    const target = event.target
+                    if (target.matches(`[data-action="edit"]`)) {
+                        const id = parseInt(target.dataset.id, 10)
+                        this.startEdit(id)
+                    }
+                    if (target.matches(`[data-action="delete"]`)) {
+                        const id = parseInt(target.dataset.id, 10)
+                        this.handleDelete(id)
+                    }
+                    if (target.matches(`[data-action="get"]`)) {
+                        const id = parseInt(target.dataset.id, 10)
+                        this.showDetails(id)
+                    }
+                })
+            }
+
+            setStatus = message => {
+                this.statusMessage.textContent = message || ``
+            }
+
+            loadItems = async () => {
+                this.setStatus(`Carregando itens...`)
+                try {
+                    const items = await this.service.listItems()
+                    this.currentItems = items
+                    this.renderItems()
+                    this.setStatus(`Itens carregados com sucesso`)
+                } catch (error) {
+                    this.setStatus(`Erro ao carregar itens: ${error.message}`)
+                }
+            }
+
+            renderItems = () => {
+                this.tbody.innerHTML = ``
+
+                if (!this.currentItems.length) {
+                    const tr = document.createElement(`tr`)
+                    const td = document.createElement(`td`)
+                    td.colSpan = 4
+                    td.className = `text-center text-muted`
+                    td.textContent = `Nenhum item cadastrado`
+                    tr.appendChild(td)
+                    this.tbody.appendChild(tr)
+                } else {
+                    this.currentItems.forEach(item => {
+                        const tr = document.createElement(`tr`)
+
+                        const tdId = document.createElement(`td`)
+                        tdId.textContent = `${item.id}`
+
+                        const tdName = document.createElement(`td`)
+                        tdName.textContent = item.name
+
+                        const tdDesc = document.createElement(`td`)
+                        tdDesc.textContent = item.description || ``
+
+                        const tdActions = document.createElement(`td`)
+                        tdActions.className = `text-end table-actions`
+
+                        const editBtn = document.createElement(`button`)
+                        editBtn.type = `button`
+                        editBtn.className = `btn btn-sm btn-outline-primary me-1`
+                        editBtn.textContent = `Editar`
+                        editBtn.dataset.action = `edit`
+                        editBtn.dataset.id = `${item.id}`
+
+                        const deleteBtn = document.createElement(`button`)
+                        deleteBtn.type = `button`
+                        deleteBtn.className = `btn btn-sm btn-outline-danger me-1`
+                        deleteBtn.textContent = `Excluir`
+                        deleteBtn.dataset.action = `delete`
+                        deleteBtn.dataset.id = `${item.id}`
+                        
+                        const detailBtn = document.createElement(`button`)
+                        detailBtn.type = `button`
+                        detailBtn.className = `btn btn-sm btn-outline-info`
+                        detailBtn.textContent = `Detalhes`
+                        detailBtn.dataset.action = `get`
+                        detailBtn.dataset.id = `${item.id}`
+
+                        tdActions.appendChild(editBtn)
+                        tdActions.appendChild(deleteBtn)
+                        tdActions.appendChild(detailBtn)
+
+                        tr.appendChild(tdId)
+                        tr.appendChild(tdName)
+                        tr.appendChild(tdDesc)
+                        tr.appendChild(tdActions)
+
+                        this.tbody.appendChild(tr)
+                    })
+                }
+
+                const count = this.currentItems.length
+                this.itemsCount.textContent = count === 1 ? `1 item` : `${count} itens`
+            }
+
+            resetForm = () => {
+                this.inputId.value = ``
+                this.inputName.value = ``
+                this.inputDescription.value = ``
+                this.formTitle.textContent = `Novo Item`
+                this.cancelBtn.classList.add(`d-none`)
+                this.saveBtn.textContent = `Salvar`
+            }
+
+            startEdit = id => {
+                const item = this.currentItems.find(i => i.id === id)
+                if (!item) return
+
+                this.inputId.value = `${item.id}`
+                this.inputName.value = item.name
+                this.inputDescription.value = item.description || ``
+                this.formTitle.textContent = `Editar Item #${item.id}`
+                this.cancelBtn.classList.remove(`d-none`)
+                this.saveBtn.textContent = `Atualizar`
+            }
+            
+            showDetails = async id => {
+                const item = await this.service.getItem(id)
+                if (!item) return
+
+                alert(`Detalhes do Item #${item.id}\n\nNome: ${item.name}\nDescrição: ${item.description || `(sem descrição)`}`)
+            }
+
+            handleSave = async () => {
+                const idValue = this.inputId.value
+                const isEditing = idValue !== ``
+                const data = {
+                    name: this.inputName.value,
+                    description: this.inputDescription.value
+                }
+
+                try {
+                    if (isEditing) {
+                        const id = parseInt(idValue, 10)
+                        this.setStatus(`Atualizando item...`)
+                        await this.service.updateItem(id, data)
+                        this.setStatus(`Item atualizado com sucesso`)
+                    } else {
+                        this.setStatus(`Criando item...`)
+                        await this.service.createItem(data)
+                        this.setStatus(`Item criado com sucesso`)
+                    }
+
+                    this.resetForm()
+                    await this.loadItems()
+                } catch (error) {
+                    this.setStatus(`Erro ao salvar item: ${error.message}`)
+                }
+            }
+
+            handleDelete = async id => {
+                const confirmDelete = window.confirm(`Deseja realmente excluir o item #${id}?`)
+                if (!confirmDelete) return
+
+                try {
+                    this.setStatus(`Excluindo item...`)
+                    await this.service.deleteItem(id)
+                    this.setStatus(`Item excluído com sucesso`)
+                    await this.loadItems()
+                } catch (error) {
+                    this.setStatus(`Erro ao excluir item: ${error.message}`)
+                }
+            }
+        }
+
+        // ==========================
+        // Inicialização
+        // ==========================
+        document.addEventListener(`DOMContentLoaded`, () => {
+            // Troque ArrayItemRepository por ApiItemRepository para usar uma API externa
+            const repository = new ArrayItemRepository()
+            const service = new ItemService(repository)
+            window.app = new ItemView(service)
+        })
+    </script>
+</body>
+
+</html>
